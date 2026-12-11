@@ -264,6 +264,18 @@ float4 main(PS_INPUT input) : SV_Target0
     float uy = dot(dNdy, B_rot);
     float2 specAAVar = min(max(float2(vx * vx + vy * vy, ux * ux + uy * uy) * 0.25, 0.0) * max(OilFabric.z, 0.0), 0.02);
 
+    // Compute grazing-angle thickened alpha FIRST so sheer SlaveTats stockings get both
+    // rich dark-edge silhouettes AND full specular oil bands (matching opaque mesh stockings)
+    float presence       = smoothstep(0.015, 0.08, diffuse.a);
+    float ndv            = saturate(abs(dot(geoN, V)));
+    float edgeStr        = saturate(OilAngleOpacity.x) * saturate(OilOpacityControl.x);
+    float edgePow        = clamp(OilAngleOpacity.y, 0.25, 8.0);
+    float rim            = pow(1.0 - ndv, edgePow);
+    float baseAlpha      = saturate(pow(saturate(diffuse.a), max(OilSurface.w, 0.25)));
+    float thickenedAlpha = saturate(baseAlpha + (1.0 - baseAlpha) * saturate(rim * edgeStr * 0.95 + saturate(OilOpacityControl.y) * 0.35)) * presence;
+    // Prevent high alphaReflectionPower (e.g. 2.5) from crushing specular on sheer SlaveTats overlays
+    float specAlpha      = max(thickenedAlpha, presence * 0.72);
+
     // Sample native Skyrim screen-space shadow mask (t14) safely if bound
     float4 shadowMask = float4(1.0, 1.0, 1.0, 1.0);
     uint smW = 0, smH = 0;
@@ -276,7 +288,7 @@ float4 main(PS_INPUT input) : SV_Target0
 
     // 1. Native Directional Light (sun/moon) with real Skyrim shadow mask
     float3 dirL = SafeNormalize(DirLightDirection, float3(0.0, 0.0, 1.0));
-    float3 oilSpec = EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, dirL, DirLightColor * dirShadow, diffuse.a);
+    float3 oilSpec = EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, dirL, DirLightColor * dirShadow, specAlpha);
 
     // 2. Native Skyrim point lights (up to 7 torches/candles/interior lights) with native point shadows
     int numLights       = min(int(NumLightNumShadowLight.x + 0.5), 7);
@@ -294,7 +306,7 @@ float4 main(PS_INPUT input) : SV_Target0
                 ptShadow = saturate(shadowMask[sel]);
             }
             float3 pL = toLight * rsqrt(max(distSq, 1e-6));
-            oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, pL, PointLightColor[i].rgb * (atten * ptShadow), diffuse.a);
+            oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, pL, PointLightColor[i].rgb * (atten * ptShadow), specAlpha);
         }
     }
 
@@ -311,34 +323,26 @@ float4 main(PS_INPUT input) : SV_Target0
     float  liftedLum  = pow(saturate(ambLum), 0.55) * smoothstep(0.003, 0.03, ambLum);
     float3 liftedAmb  = (ambLum > 1e-4) ? (baseAmb * (liftedLum / ambLum)) : 0.0.xxx;
     float3 effectiveAmb = max(baseAmb, liftedAmb);
-    float3 studioCol  = effectiveAmb * (2.15 * ambShadow * max(OilFinish.w, 0.0));
+    float3 studioCol  = effectiveAmb * (2.40 * ambShadow * max(OilFinish.w, 0.0));
 
     float3 camRight = SafeNormalize(cross(float3(0.0, 0.0, 1.0), V), float3(1.0, 0.0, 0.0));
     float3 camUp    = SafeNormalize(cross(V, camRight), float3(0.0, 0.0, 1.0));
     float3 keyL     = SafeNormalize(V * 0.78 + camUp * 0.52 + camRight * 0.34, V);
     float3 rimL     = SafeNormalize(V * 0.35 + camUp * 0.30 - camRight * 0.88, V);
 
-    oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, keyL, studioCol * 0.85, diffuse.a);
-    oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, rimL, studioCol * 0.45, diffuse.a);
-    oilSpec += EvaluateAmbientSheen(N, T_rot, B_rot, V, effectiveAmb * ambShadow, diffuse.a) * 0.65;
+    oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, keyL, studioCol * 0.90, specAlpha);
+    oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, rimL, studioCol * 0.50, specAlpha);
+    oilSpec += EvaluateAmbientSheen(N, T_rot, B_rot, V, effectiveAmb * ambShadow, specAlpha) * 0.75;
 
     // 4. Grazing-angle dark-edge contour + black dye + glossy contrast darkening (applied via SrcAlpha = darken!)
-    float ndv      = saturate(abs(dot(geoN, V)));
-    float edgeStr  = saturate(OilAngleOpacity.x) * saturate(OilOpacityControl.x);
-    float edgePow  = clamp(OilAngleOpacity.y, 0.25, 8.0);
-    float rim      = pow(1.0 - ndv, edgePow);
-    float rimDark  = saturate(rim * edgeStr * (0.72 + 0.35 * saturate(OilOpacityControl.y)));
-    float blackDye = saturate(OilFinish.z) * 0.78;
+    float rimDark  = saturate(rim * edgeStr * (0.78 + 0.35 * saturate(OilOpacityControl.y)));
+    float blackDye = saturate(OilFinish.z) * 0.82;
     // Slight base contrast darkening suppresses flat vanilla specular so the sharp oil band pops
     float glossContrast = saturate(max(OilOptics.w, 0.0) * 0.14);
     float darken   = saturate(1.0 - (1.0 - rimDark) * (1.0 - blackDye) * (1.0 - glossContrast));
 
-    // alphaMask is already applied ONCE inside EvaluateDirectSpecular/EvaluateAmbientSheen;
-    // only apply a soft lace-cutout edge feather here so sheer SlaveTats overlays don't get double-crushed!
-    float mask      = saturate(pow(saturate(diffuse.a), max(OilSurface.w, 0.25)));
-    float specEdge  = smoothstep(0.015, 0.08, diffuse.a);
-    float3 finalAdd = oilSpec * specEdge;
-    float  finalDark = darken * mask;
+    float3 finalAdd  = oilSpec * presence;
+    float  finalDark = darken * thickenedAlpha;
 
     return float4(finalAdd, finalDark);
 }

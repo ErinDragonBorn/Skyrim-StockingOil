@@ -283,7 +283,16 @@ namespace SMFBridge
                     return label;
                 };
 
-                auto isLikelyStocking = [](const ObservedPart& op) -> bool {
+                auto isActiveOverlay = [](const ObservedPart& op) -> bool {
+                    std::string shapeL = ConfigStore::ToLowerAscii(op.shapeName);
+                    if (shapeL.find("[ovl") == std::string::npos) return false;
+                    std::string diffL = ConfigStore::ToLowerAscii(op.diffuseFile);
+                    if (diffL.empty() || diffL == "blank.dds" || diffL == "default.dds") return false;
+                    return true;
+                };
+
+                auto isLikelyStocking = [&](const ObservedPart& op) -> bool {
+                    if (isActiveOverlay(op)) return true;
                     std::string s = ConfigStore::ToLowerAscii(op.armorName + " " + op.shapeName + " " + op.diffuseFile);
                     return s.find("stock") != std::string::npos || s.find("panty") != std::string::npos ||
                            s.find("tight") != std::string::npos || s.find("hose") != std::string::npos ||
@@ -294,6 +303,7 @@ namespace SMFBridge
                 };
 
                 auto isLikelyBodyOrHair = [&](const ObservedPart& op) -> bool {
+                    if (isActiveOverlay(op)) return false;
                     if (isLikelyStocking(op)) return false;
                     if (op.isBodyOrHair) return true;
                     std::string p = ConfigStore::ToLowerAscii(op.diffusePath + " " + op.shapeName);
