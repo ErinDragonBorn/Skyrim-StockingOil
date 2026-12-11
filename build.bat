@@ -1,26 +1,14 @@
 @echo off
 setlocal
-if exist "F:\SkyrimTrace\BuildTools2022\VC\Auxiliary\Build\vcvars64.bat" (
-    call "F:\SkyrimTrace\BuildTools2022\VC\Auxiliary\Build\vcvars64.bat"
-) else (
-    where cl >nul 2>&1 || (
-        echo ERROR: Run from an x64 Native Tools Command Prompt for VS 2022.
-        exit /b 1
-    )
-)
+call "F:\SkyrimTrace\BuildTools2022\VC\Auxiliary\Build\vcvars64.bat"
 if errorlevel 1 exit /b 1
 
-set ROOT=%~dp0
-if "%ROOT:~-1%"=="\" set ROOT=%ROOT:~0,-1%
+set ROOT=F:\gemini work\skyrim\StockingOilStandalone
 set EXT=%ROOT%\external
 set OUT=%ROOT%\build
+set FXC=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe
 if not exist "%OUT%" mkdir "%OUT%"
 if not exist "%OUT%\obj" mkdir "%OUT%\obj"
-
-set FXC=fxc.exe
-if exist "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe" (
-    set FXC=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe
-)
 
 echo === Compiling Standalone Pixel Shader (DXBC) ===
 "%FXC%" /nologo /T ps_5_0 /E main /O3 /Fh "%ROOT%\src\oil_ps_dxbc.h" /Vn g_StockingOilOverlayPS_DXBC "%ROOT%\shaders\StockingOilOverlay.hlsl"
@@ -47,7 +35,7 @@ cl %CFLAGS% %INC% /c ^
     "%EXT%\imgui\backends\imgui_impl_dx11.cpp"
 if errorlevel 1 exit /b 1
 
-echo === Compiling StockingOil ===
+echo === Compiling StockingOilStandalone ===
 cl %CFLAGS% %INC% /c ^
     "%ROOT%\src\config_store.cpp" ^
     "%ROOT%\src\ui_menu.cpp" ^
