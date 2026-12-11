@@ -125,7 +125,7 @@ float3 EvaluateDirectSpecular(
     float alphaMask = lerp(1.0, pow(saturate(rawAlpha), aPow), aInfl);
 
     float lobeSum = broadDV * (1.0 - fineWeight) * broadGain + fineDV * fineWeight * fineGain;
-    float specScalar = lobeSum * F * NdotL * specGain * alphaMask * 1.8;
+    float specScalar = lobeSum * F * NdotL * specGain * alphaMask * 2.0;
 
     return max(lightColor, 0.0.xxx) * specScalar;
 }
@@ -203,13 +203,40 @@ float4 main(PS_INPUT input) : SV_Target0
     float3 rawT    = SafeNormalize(tbnTr[0], float3(1.0, 0.0, 0.0));
     float3 geoN    = SafeNormalize(tbnTr[2], float3(0.0, 0.0, 1.0));
 
-    // Reconstruct world normal (handles both tangent-space garments and model-space body/head)
+    // Reconstruct world normal (handles both tangent-space garments and model-space body/SlaveTats overlays)
     float3 N = geoN;
     if (OilReserved.x < 0.5) {
         float4 rawNormSample = TexNormalSampler.Sample(SampNormalSampler, input.TexCoord0);
         float3 tsN = rawNormSample.xyz * 2.0 - 1.0;
         float3 mappedN = SafeNormalize(mul(tbn, tsN), geoN);
         N = SafeNormalize(lerp(geoN, mappedN, saturate(OilSurface.y)), geoN);
+    } else {
+        // SKINNED + MODELSPACENORMALS (CBBE/3BA body & SlaveTats Body [Ovl0]):
+        // tbn is boneRSMatrix; TexNormalSampler stores model-space normals in .xzy swizzle!
+        float3 dp1 = ddx(input.WorldPosition.xyz);
+        float3 dp2 = ddy(input.WorldPosition.xyz);
+        float3 faceN = SafeNormalize(cross(dp1, dp2), geoN);
+
+        uint nmW = 0, nmH = 0;
+        TexNormalSampler.GetDimensions(nmW, nmH);
+        if (nmW > 1 && nmH > 1) {
+            float4 rawNormSample = TexNormalSampler.Sample(SampNormalSampler, input.TexCoord0);
+            float3 msn = rawNormSample.xzy * 2.0 - 1.0;
+            float3 msnWorld = SafeNormalize(mul(tbn, msn), faceN);
+            N = msnWorld;
+            geoN = msnWorld;
+        } else {
+            N = faceN;
+            geoN = faceN;
+        }
+
+        // Reconstruct true UV tangent for anisotropic stocking bands on body/SlaveTats overlays
+        float2 duv1 = ddx(input.TexCoord0);
+        float2 duv2 = ddy(input.TexCoord0);
+        float det = duv1.x * duv2.y - duv1.y * duv2.x;
+        if (abs(det) > 1e-8) {
+            rawT = SafeNormalize((dp1 * duv2.y - dp2 * duv1.y) / det, rawT);
+        }
     }
 
     // Ensure normal faces camera for double-sided cloth/skirts
@@ -271,13 +298,20 @@ float4 main(PS_INPUT input) : SV_Target0
         }
     }
 
-    // 3. Scene-adaptive ambient silk sheen driven strictly by Skyrim's native DirectionalAmbient
-    //    (No hardcoded neon floor in dark shadows/caves; tints naturally with warm/cool room lighting!)
+    // 3. Scene-adaptive ambient silk sheen driven by Skyrim's native DirectionalAmbient
+    //    Uses a perceptual lift curve so dim interiors / ENB rooms look glossy & translucent
+    //    while pitch-black caves stay dark and bright exteriors never blow out.
     float3 ambientCol = max(mul(DirectionalAmbient, float4(N, 1.0)).rgb, 0.0.xxx);
     float3 upAmb      = max(mul(DirectionalAmbient, float4(0.0, 0.0, 1.0, 1.0)).rgb, 0.0.xxx);
     float  hasSun     = saturate(dot(DirLightColor, float3(0.33, 0.33, 0.33)) * 2.0);
     float  ambShadow  = lerp(1.0, lerp(0.50, 1.0, dirShadow), hasSun);
-    float3 studioCol  = max(ambientCol, upAmb * 0.70) * (1.85 * ambShadow * max(OilFinish.w, 0.0));
+
+    float3 baseAmb    = max(ambientCol, upAmb * 0.75);
+    float  ambLum     = dot(baseAmb, float3(0.2126, 0.7152, 0.0722));
+    float  liftedLum  = pow(saturate(ambLum), 0.55) * smoothstep(0.003, 0.03, ambLum);
+    float3 liftedAmb  = (ambLum > 1e-4) ? (baseAmb * (liftedLum / ambLum)) : 0.0.xxx;
+    float3 effectiveAmb = max(baseAmb, liftedAmb);
+    float3 studioCol  = effectiveAmb * (2.15 * ambShadow * max(OilFinish.w, 0.0));
 
     float3 camRight = SafeNormalize(cross(float3(0.0, 0.0, 1.0), V), float3(1.0, 0.0, 0.0));
     float3 camUp    = SafeNormalize(cross(V, camRight), float3(0.0, 0.0, 1.0));
@@ -286,7 +320,7 @@ float4 main(PS_INPUT input) : SV_Target0
 
     oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, keyL, studioCol * 0.85, diffuse.a);
     oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, rimL, studioCol * 0.45, diffuse.a);
-    oilSpec += EvaluateAmbientSheen(N, T_rot, B_rot, V, ambientCol * ambShadow, diffuse.a) * 0.45;
+    oilSpec += EvaluateAmbientSheen(N, T_rot, B_rot, V, effectiveAmb * ambShadow, diffuse.a) * 0.65;
 
     // 4. Grazing-angle dark-edge contour + black dye + glossy contrast darkening (applied via SrcAlpha = darken!)
     float ndv      = saturate(abs(dot(geoN, V)));
@@ -299,10 +333,11 @@ float4 main(PS_INPUT input) : SV_Target0
     float glossContrast = saturate(max(OilOptics.w, 0.0) * 0.14);
     float darken   = saturate(1.0 - (1.0 - rimDark) * (1.0 - blackDye) * (1.0 - glossContrast));
 
-    // Preserve crisp nylon/latex specular on sheer stockings while respecting lace alpha cutouts
-    float mask     = saturate(pow(saturate(diffuse.a), max(OilSurface.w, 0.25)));
-    float specMask = smoothstep(0.02, 0.15, diffuse.a) * lerp(1.0, mask, saturate(OilFabric.y));
-    float3 finalAdd = oilSpec * specMask;
+    // alphaMask is already applied ONCE inside EvaluateDirectSpecular/EvaluateAmbientSheen;
+    // only apply a soft lace-cutout edge feather here so sheer SlaveTats overlays don't get double-crushed!
+    float mask      = saturate(pow(saturate(diffuse.a), max(OilSurface.w, 0.25)));
+    float specEdge  = smoothstep(0.015, 0.08, diffuse.a);
+    float3 finalAdd = oilSpec * specEdge;
     float  finalDark = darken * mask;
 
     return float4(finalAdd, finalDark);
