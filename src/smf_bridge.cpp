@@ -327,7 +327,7 @@ namespace SMFBridge
                     if (store.currentFrame > op.lastSeenFrame + 300) continue;
                     if (s_playerOnlyScan && !op.isPlayer) continue;
                     if (s_skinnedOnly) {
-                        if (!op.isSkinned) continue;
+                        if (!op.isSkinned && !op.isPlayer) continue;
                         if (isLikelyBodyOrHair(op)) continue;
                     }
                     if (!searchL.empty()) {
@@ -430,7 +430,7 @@ namespace SMFBridge
                             selW = std::max(70.0f, rowAvail.x - 56.0f);
                         }
                         std::string showName = r.displayName.empty() ? r.shapeName : r.displayName;
-                        std::string rlabel = showName + " -> " + r.presetName;
+                        std::string rlabel = showName + " -> " + store.LocalizePresetName(r.presetName);
                         bool isRowSelected = (static_cast<int>(i) == s_selectedRuleIdx);
                         if (s_api.Selectable(rlabel.c_str(), isRowSelected, 0, ImVec2{selW, 0.0f})) {
                             s_selectedRuleIdx = static_cast<int>(i);
@@ -486,18 +486,19 @@ namespace SMFBridge
                     if (s_api.SetNextItemWidth) {
                         s_api.SetNextItemWidth(std::max(140.0f, rightAvail.x - 210.0f));
                     }
-                    if (s_api.BeginCombo(T("right.bound_preset", "绑定预设 (仅影响当前选中服装)", "Bound Preset (Selected Garment)"), activePreset->name.c_str(), 0)) {
+                    if (s_api.BeginCombo(T("right.bound_preset", "绑定预设 (仅影响当前选中服装)", "Bound Preset (Selected Garment)"), store.LocalizePresetName(activePreset->name), 0)) {
                         for (auto& p : store.presets) {
                             bool sel = (p.name == activePreset->name);
-                            if (s_api.Selectable(p.name.c_str(), sel, 0, ImVec2{0, 0})) {
+                            const char* dispName = store.LocalizePresetName(p.name);
+                            if (s_api.Selectable(dispName, sel, 0, ImVec2{0, 0})) {
                                 s_selectedPreset = p.name;
                                 activePreset = &p;
                                 if (selectedRule) {
                                     selectedRule->presetName = p.name;
                                     std::string tname = selectedRule->displayName.empty() ? selectedRule->shapeName : selectedRule->displayName;
-                                    s_statusMsg = tname + " -> " + p.name;
+                                    s_statusMsg = tname + " -> " + dispName;
                                 } else {
-                                    s_statusMsg = p.name;
+                                    s_statusMsg = dispName;
                                 }
                             }
                         }
@@ -572,6 +573,7 @@ namespace SMFBridge
                         SMFSlider(T("s.edge_str", "暗边增厚强度", "Edge Opacity Strength"), &activePreset->edgeOpacityStrength, 0.0f, 1.0f, defVal.edgeOpacityStrength);
                         SMFSlider(T("s.edge_pow", "暗边过渡曲线", "Edge Opacity Power"), &activePreset->edgeOpacityPower, 0.25f, 8.0f, defVal.edgeOpacityPower);
                         SMFSlider(T("s.op_exp", "基础透明度曲线", "Opacity Exponent"), &activePreset->opacityExponent, 0.3f, 2.0f, defVal.opacityExponent);
+                        SMFSlider(T("s.tint_preserve", "边缘本色增厚 (白丝/彩丝)", "Tint-Preserving Edge (White/Color)"), &activePreset->tintPreserve, 0.0f, 1.0f, defVal.tintPreserve);
                     }
                     if (s_api.CollapsingHeader(T("sec.detail", "底色、法线与防闪烁", "Albedo, Normal & Specular AA"), 32)) {
                         SMFSlider(T("s.black_dye", "黑色底染比例", "Black Dye"), &activePreset->blackDye, 0.0f, 1.0f, defVal.blackDye);

@@ -3,7 +3,7 @@
   "smf.section": "StockingOil Shader",
   "smf.page_settings": "Settings & Hotkey",
   "smf.page_tuning": "Garments & Tuning",
-  "win.title": "StockingOil Shader (SKSE 1.0)",
+  "win.title": "StockingOil Shader (SKSE 1.1.1)",
 
   "bar.master_enable": "Master Enable",
   "bar.player_only": "Player Only",
@@ -60,13 +60,14 @@
   "s.edge_max": "Edge Max Optical Path",
   "s.front_op": "Front Opacity Scale",
   "s.op_exp": "Opacity Exponent",
+  "s.tint_preserve": "Tint-Preserving Edge (White/Color)",
   "s.black_dye": "Black Dye",
   "s.base_gain": "Base Albedo Gain",
   "s.norm_str": "Normal Map Strength",
   "s.spec_aa": "Specular AA Strength",
 
-  "set.header": "StockingOil Shader (SKSE 1.0) - Settings, Language & Hotkey",
-  "set.hint": "Language and hotkey changes save to SKSE\\Plugins\\StockingOilSKSE.ini (packs in SKSE\\Plugins\\StockingOil Language\\)",
+  "set.header": "StockingOil Shader (SKSE 1.1.1) - Settings, Language & Hotkey",
+  "set.hint": "Language and hotkey changes save to SKSE\\Plugins\\StockingOil.ini (packs in SKSE\\Plugins\\StockingOil Language\\)",
   "set.enable": "Enable StockingOil Shader",
   "set.language": "Language / 界面语言",
   "set.hotkey": "Floating Panel Hotkey",
@@ -89,5 +90,12 @@
   "msg.applied_all": "Applied to all enabled garments",
   "msg.hotkey_set": "Hotkey set to: ",
   "msg.hotkey_cancelled": "Key binding cancelled",
-  "msg.lang_switched": "Switched language: "
+  "msg.lang_switched": "Switched language: ",
+
+  "preset.classic_black": "Classic Black Oil",
+  "preset.sheer_dark_edge": "Sheer Dark-Edge Black",
+  "preset.high_gloss": "High-Gloss Wet Look",
+  "preset.natural_nude": "Natural Nude / White",
+  "preset.silk_satin": "Silk / Satin Garment",
+  "preset.latex_leather": "Latex / Gloss Leather"
 }

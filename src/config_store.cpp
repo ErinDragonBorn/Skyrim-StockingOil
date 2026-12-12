@@ -225,6 +225,7 @@ void ConfigStore::EnsureDefaultPresets()
         p.edgeOpacityMaxPath   = 10.0f;
         p.frontOpacityScale    = 0.85f;
         p.opacityExponent      = 0.75f;
+        p.tintPreserve         = 0.85f;
         p.blackDye             = 0.00f;
         p.baseGain             = 1.05f;
         p.normalStrength       = 0.45f;
@@ -251,6 +252,7 @@ void ConfigStore::EnsureDefaultPresets()
         p.edgeOpacityPower     = 1.80f;
         p.frontOpacityScale    = 1.00f;
         p.opacityExponent      = 1.00f;
+        p.tintPreserve         = 0.65f;
         p.blackDye             = 0.00f;
         p.baseGain             = 1.02f;
         p.normalStrength       = 0.60f;
@@ -307,6 +309,7 @@ static json PresetToJson(const OilPreset& p)
         {"edgeOpacityMaxPath", p.edgeOpacityMaxPath},
         {"frontOpacityScale", p.frontOpacityScale},
         {"opacityExponent", p.opacityExponent},
+        {"tintPreserve", p.tintPreserve},
         {"blackDye", p.blackDye},
         {"baseGain", p.baseGain},
         {"normalStrength", p.normalStrength},
@@ -339,6 +342,7 @@ static OilPreset PresetFromJson(const json& j)
     p.edgeOpacityMaxPath   = j.value("edgeOpacityMaxPath", p.edgeOpacityMaxPath);
     p.frontOpacityScale    = j.value("frontOpacityScale", p.frontOpacityScale);
     p.opacityExponent      = j.value("opacityExponent", p.opacityExponent);
+    p.tintPreserve         = j.value("tintPreserve", p.tintPreserve);
     p.blackDye             = j.value("blackDye", p.blackDye);
     p.baseGain             = j.value("baseGain", p.baseGain);
     p.normalStrength       = j.value("normalStrength", p.normalStrength);
@@ -587,6 +591,29 @@ const char* ConfigStore::T(const char* key, const char* zhFallback, const char* 
         }
     }
     return IsEnglish() ? enFallback : zhFallback;
+}
+
+const char* ConfigStore::LocalizePresetName(const std::string& rawName) const
+{
+    struct BuiltinPresetMap {
+        const char* key;
+        const char* zh;
+        const char* en;
+    };
+    static const BuiltinPresetMap kBuiltins[] = {
+        { "preset.classic_black",   "经典黑丝油光",     "Classic Black Oil" },
+        { "preset.sheer_dark_edge", "超透暗边黑丝",     "Sheer Dark-Edge Black" },
+        { "preset.high_gloss",      "强油光亮丝",       "High-Gloss Wet Look" },
+        { "preset.natural_nude",    "肉丝/白丝自然油光", "Natural Nude / White" },
+        { "preset.silk_satin",      "丝绸/缎面服装柔光", "Silk / Satin Garment" },
+        { "preset.latex_leather",   "漆皮/胶衣高光",     "Latex / Gloss Leather" },
+    };
+    for (const auto& b : kBuiltins) {
+        if (rawName == b.zh || rawName == b.en) {
+            return T(b.key, b.zh, b.en);
+        }
+    }
+    return rawName.c_str();
 }
 
 std::string ConfigStore::GetCurrentLanguageDisplayName() const

@@ -34,8 +34,9 @@ namespace Hooks
 
     static FnPresent       oPresent       = nullptr;
     static FnResizeBuffers oResizeBuffers = nullptr;
-    static FnSetupGeometry oSetupGeometry = nullptr;
-    static FnDrawIndexed   oDrawIndexed   = nullptr;
+    static FnSetupGeometry oSetupGeometry   = nullptr;
+    static FnSetupGeometry oRestoreGeometry = nullptr;
+    static FnDrawIndexed   oDrawIndexed     = nullptr;
     static FnD3D11CreateDevice             oD3D11CreateDevice             = nullptr;
     static FnD3D11CreateDeviceAndSwapChain oD3D11CreateDeviceAndSwapChain = nullptr;
     static void**          g_playerPtr    = nullptr;
@@ -63,11 +64,13 @@ namespace Hooks
 
     struct PendingDraw
     {
-        bool      active             = false;
-        bool      matched            = false;
-        bool      highlighted        = false;
-        bool      isModelSpaceNormal = false;
-        OilPreset preset;
+        bool                      active             = false;
+        bool                      matched            = false;
+        bool                      highlighted        = false;
+        bool                      isModelSpaceNormal = false;
+        ID3D11PixelShader*        firstPS            = nullptr;
+        ID3D11ShaderResourceView* firstSRV0          = nullptr;
+        OilPreset                 preset;
     };
     static thread_local PendingDraw  g_pendingDraw{};
     static std::atomic<int>          g_overlayDrawLogs{0};
@@ -85,7 +88,7 @@ namespace Hooks
     {
         char  shapeName[256];
         char  diffusePath[512];
-        void* ancestors[6];
+        void* ancestors[24];
         int   ancestorCount;
         bool  isSkinned;
         bool  isBodyOrHair;
@@ -241,7 +244,7 @@ namespace Hooks
         __try {
             void* player = (g_playerPtr && IsReadablePtr(g_playerPtr)) ? *g_playerPtr : nullptr;
             void* cur = geom;
-            for (int depth = 0; depth < 6 && IsReadablePtr(cur); ++depth) {
+            for (int depth = 0; depth < 24 && IsReadablePtr(cur); ++depth) {
                 out->ancestors[out->ancestorCount++] = cur;
                 if (!out->isPlayer && player != nullptr) {
                     void* userData = *reinterpret_cast<void**>(
@@ -260,13 +263,14 @@ namespace Hooks
 
     static void SafeExtractGeometryInfo(void* a_pass, RawGeoInfo* out)
     {
-        out->shapeName[0]   = '\0';
-        out->diffusePath[0] = '\0';
-        out->ancestorCount  = 0;
-        out->isSkinned      = false;
-        out->isBodyOrHair   = false;
-        out->isPlayer       = false;
-        out->valid          = false;
+        out->shapeName[0]       = '\0';
+        out->diffusePath[0]     = '\0';
+        out->ancestorCount      = 0;
+        out->isSkinned          = false;
+        out->isBodyOrHair       = false;
+        out->isModelSpaceNormal = false;
+        out->isPlayer           = false;
+        out->valid              = false;
 
         void* geom = nullptr;
         void* prop = nullptr;
@@ -281,17 +285,19 @@ namespace Hooks
                 const char* sname = *reinterpret_cast<const char**>(
                     reinterpret_cast<uintptr_t>(geom) + Skyrim1597::OFF_NiObjectNET_Name);
                 SafeCopyStr(out->shapeName, sizeof(out->shapeName), sname);
-                out->valid = (out->shapeName[0] != '\0');
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             out->valid = false;
             return;
         }
 
-        if (out->valid) {
-            if (prop) SafeExtractDiffuse(prop, out);
-            if (geom) SafeExtractOwnerAndArmor(geom, out);
+        if (prop) SafeExtractDiffuse(prop, out);
+        if (geom) SafeExtractOwnerAndArmor(geom, out);
+        if (out->shapeName[0] == '\0' && out->diffusePath[0] != '\0') {
+            std::strncpy(out->shapeName, "(unnamed)", sizeof(out->shapeName) - 1);
+            out->shapeName[sizeof(out->shapeName) - 1] = '\0';
         }
+        out->valid = (out->shapeName[0] != '\0');
     }
 
     static void CreateRenderTarget(IDXGISwapChain* sc)
@@ -424,15 +430,32 @@ namespace Hooks
         if (!g_pendingDraw.active || ctx != g_context || !g_overlayPS || !g_overlayBlend || !g_cbActive) {
             return;
         }
-        PendingDraw d = g_pendingDraw;
-        g_pendingDraw.active = false;
 
         // Skip depth-only / shadow passes
         ID3D11PixelShader* prevPS = nullptr;
         ctx->PSGetShader(&prevPS, nullptr, nullptr);
         if (!prevPS) {
+            g_pendingDraw.active = false;
             return;
         }
+
+        // Support multi-partition skinned meshes (3BA/UBE/HDT-SMP split into multiple DrawIndexed calls per SetupGeometry):
+        // Each partition can bind its own VB/IB, but all partitions of the same geometry share the exact same PS and diffuse SRV (t0),
+        // and RestoreGeometry clears g_pendingDraw.active as soon as all partitions finish!
+        ID3D11ShaderResourceView* curSRV0 = nullptr;
+        ctx->PSGetShaderResources(0, 1, &curSRV0);
+        if (g_pendingDraw.firstPS == nullptr) {
+            g_pendingDraw.firstPS   = prevPS;
+            g_pendingDraw.firstSRV0 = curSRV0;
+        } else if (prevPS != g_pendingDraw.firstPS || curSRV0 != g_pendingDraw.firstSRV0) {
+            g_pendingDraw.active = false;
+            if (curSRV0) curSRV0->Release();
+            prevPS->Release();
+            return;
+        }
+        if (curSRV0) curSRV0->Release();
+
+        PendingDraw d = g_pendingDraw;
 
         ID3D11RenderTargetView* rtv0 = nullptr;
         ID3D11DepthStencilView* dsv  = nullptr;
@@ -805,9 +828,19 @@ namespace Hooks
         return hr;
     }
 
+    static void __fastcall hkRestoreGeometry(void* a_shader, void* a_pass, uint32_t a_flags)
+    {
+        g_pendingDraw.active    = false;
+        g_pendingDraw.firstPS   = nullptr;
+        g_pendingDraw.firstSRV0 = nullptr;
+        oRestoreGeometry(a_shader, a_pass, a_flags);
+    }
+
     static void __fastcall hkSetupGeometry(void* a_shader, void* a_pass, uint32_t a_flags)
     {
-        g_pendingDraw.active = false;
+        g_pendingDraw.active    = false;
+        g_pendingDraw.firstPS   = nullptr;
+        g_pendingDraw.firstSRV0 = nullptr;
         oSetupGeometry(a_shader, a_pass, a_flags);
 
         // Drive per-frame hotkey polling & biped scan even when Present hook is skipped (e.g. under ENB)
@@ -872,7 +905,7 @@ namespace Hooks
                     if (!armorName.empty()) {
                         it->second.armorName = armorName;
                     }
-                } else if (info.isSkinned || store.observedParts.size() < 256) {
+                } else if (info.isSkinned || info.isPlayer || store.observedParts.size() < 256) {
                     ObservedPart op;
                     op.shapeName     = info.shapeName;
                     op.armorName     = armorName;
@@ -1004,21 +1037,23 @@ namespace Hooks
         SafeBindFromGameRenderer(base);
 
         void** vtbl = reinterpret_cast<void**>(base + Skyrim1597::RVA_BSLightingShader_Vtbl);
-        void** slot = &vtbl[Skyrim1597::IDX_BSLightingShader_SetupGeometry];
+        void** slotSetup   = &vtbl[Skyrim1597::IDX_BSLightingShader_SetupGeometry];
+        void** slotRestore = &vtbl[Skyrim1597::IDX_BSLightingShader_SetupGeometry + 1];
 
         DWORD oldProt = 0;
-        if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProt)) {
-            ConfigStore::Get().Log("ERROR VirtualProtect on BSLightingShader vtable[6] (%p) failed.", slot);
+        if (!VirtualProtect(slotSetup, sizeof(void*) * 2, PAGE_READWRITE, &oldProt)) {
+            ConfigStore::Get().Log("ERROR VirtualProtect on BSLightingShader vtable[6..7] (%p) failed.", slotSetup);
             return false;
         }
 
-        oSetupGeometry = reinterpret_cast<FnSetupGeometry>(*slot);
-        *slot = reinterpret_cast<void*>(&hkSetupGeometry);
+        oSetupGeometry   = reinterpret_cast<FnSetupGeometry>(*slotSetup);
+        *slotSetup       = reinterpret_cast<void*>(&hkSetupGeometry);
+        oRestoreGeometry = reinterpret_cast<FnSetupGeometry>(*slotRestore);
+        *slotRestore     = reinterpret_cast<void*>(&hkRestoreGeometry);
 
-        VirtualProtect(slot, sizeof(void*), oldProt, &oldProt);
+        VirtualProtect(slotSetup, sizeof(void*) * 2, oldProt, &oldProt);
 
-        ConfigStore::Get().Log("Hooked BSLightingShader::SetupGeometry vtable[6] at %p (prev=%p, new=%p).",
-            slot, reinterpret_cast<void*>(oSetupGeometry), reinterpret_cast<void*>(&hkSetupGeometry));
+        ConfigStore::Get().Log("Hooked BSLightingShader::SetupGeometry[6] & RestoreGeometry[7] at %p.", slotSetup);
         return true;
     }
 }

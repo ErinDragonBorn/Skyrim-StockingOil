@@ -29,6 +29,7 @@ struct OilPreset
     float edgeOpacityMaxPath   = 14.0f;  // 边缘最大厚度 (1 ~ 16)
     float frontOpacityScale    = 0.85f;  // 正面基础不透明度 (0 ~ 1)
     float opacityExponent      = 0.70f;  // 基础透明度曲线 (0.3 ~ 2)
+    float tintPreserve         = 0.00f;  // 边缘本色增厚比例 (0=黑丝暗边, 1=白丝/彩丝本色增厚)
 
     // 底色与细节 (Albedo, Normal, SpecAA)
     float blackDye             = 0.25f;  // 黑色底染比例 (0 ~ 1)
@@ -92,6 +93,8 @@ inline OilCBuffer PackOilCBuffer(const OilPreset& p, bool enabled, float highlig
     cb.opacityControl[1] = std::clamp(p.fresnelBaseOpacity, 0.0f, 1.0f);
     cb.opacityControl[2] = std::clamp(highlightAmount, 0.0f, 1.0f);
     cb.opacityControl[3] = timeSec;
+
+    cb.reserved[1] = std::clamp(p.tintPreserve, 0.0f, 1.0f);
 
     return cb;
 }

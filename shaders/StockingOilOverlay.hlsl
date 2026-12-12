@@ -41,7 +41,7 @@ cbuffer StockingOilCB : register(b13)
     float4 OilFabric;          // x=AlphaReflectionPower, y=AlphaReflectionInfluence, z=SpecularAA, w=SuppressEmission
     float4 OilAngleOpacity;    // x=EdgeOpacityStrength, y=EdgeOpacityPower, z=EdgeOpacityMaxPath, w=FrontOpacityScale
     float4 OilOpacityControl;  // x=FresnelOpacity, y=FresnelBaseOpacity, z=HighlightAmount, w=TimeSec
-    float4 OilReserved;        // x=IsModelSpaceNormal (1.0 if MSN)
+    float4 OilReserved;        // x=IsModelSpaceNormal (1.0 if MSN), y=TintPreserve (0..1 for white/colored stockings)
 };
 
 struct PS_INPUT
@@ -289,6 +289,7 @@ float4 main(PS_INPUT input) : SV_Target0
     // 1. Native Directional Light (sun/moon) with real Skyrim shadow mask
     float3 dirL = SafeNormalize(DirLightDirection, float3(0.0, 0.0, 1.0));
     float3 oilSpec = EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, dirL, DirLightColor * dirShadow, specAlpha);
+    float3 sceneDiffuseLight = max(DirLightColor, 0.0.xxx) * (saturate(dot(N, dirL)) * dirShadow);
 
     // 2. Native Skyrim point lights (up to 7 torches/candles/interior lights) with native point shadows
     int numLights       = min(int(NumLightNumShadowLight.x + 0.5), 7);
@@ -306,7 +307,9 @@ float4 main(PS_INPUT input) : SV_Target0
                 ptShadow = saturate(shadowMask[sel]);
             }
             float3 pL = toLight * rsqrt(max(distSq, 1e-6));
-            oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, pL, PointLightColor[i].rgb * (atten * ptShadow), specAlpha);
+            float3 ptCol = PointLightColor[i].rgb * (atten * ptShadow);
+            oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, pL, ptCol, specAlpha);
+            sceneDiffuseLight += max(ptCol, 0.0.xxx) * saturate(dot(N, pL));
         }
     }
 
@@ -324,6 +327,7 @@ float4 main(PS_INPUT input) : SV_Target0
     float3 liftedAmb  = (ambLum > 1e-4) ? (baseAmb * (liftedLum / ambLum)) : 0.0.xxx;
     float3 effectiveAmb = max(baseAmb, liftedAmb);
     float3 studioCol  = effectiveAmb * (2.40 * ambShadow * max(OilFinish.w, 0.0));
+    sceneDiffuseLight += effectiveAmb * ambShadow;
 
     float3 camRight = SafeNormalize(cross(float3(0.0, 0.0, 1.0), V), float3(1.0, 0.0, 0.0));
     float3 camUp    = SafeNormalize(cross(V, camRight), float3(0.0, 0.0, 1.0));
@@ -334,15 +338,28 @@ float4 main(PS_INPUT input) : SV_Target0
     oilSpec += EvaluateDirectSpecular(N, T_rot, B_rot, specAAVar, V, rimL, studioCol * 0.50, specAlpha);
     oilSpec += EvaluateAmbientSheen(N, T_rot, B_rot, V, effectiveAmb * ambShadow, specAlpha) * 0.75;
 
-    // 4. Grazing-angle dark-edge contour + black dye + glossy contrast darkening (applied via SrcAlpha = darken!)
-    float rimDark  = saturate(rim * edgeStr * (0.78 + 0.35 * saturate(OilOpacityControl.y)));
-    float blackDye = saturate(OilFinish.z) * 0.82;
-    // Slight base contrast darkening suppresses flat vanilla specular so the sharp oil band pops
-    float glossContrast = saturate(max(OilOptics.w, 0.0) * 0.14);
-    float darken   = saturate(1.0 - (1.0 - rimDark) * (1.0 - blackDye) * (1.0 - glossContrast));
+    // 4. Grazing-angle contour thickening + optional tint-preserving white/color edge + light-stocking soft-knee highlight
+    float rimDark       = saturate(rim * edgeStr * (0.78 + 0.35 * saturate(OilOpacityControl.y)));
+    float blackDye      = saturate(OilFinish.z) * 0.82;
+    float tintPreserve  = saturate(OilReserved.y);
+    float diffuseLum    = dot(diffuse.rgb, float3(0.2126, 0.7152, 0.0722));
+    float lightFactor   = smoothstep(0.35, 0.85, diffuseLum);
 
-    float3 finalAdd  = oilSpec * presence;
-    float  finalDark = darken * thickenedAlpha;
+    // Slight base contrast darkening suppresses flat vanilla specular so the sharp oil band pops
+    // (softened gently on white/light stockings with tintPreserve enabled so they stay bright and clean)
+    float glossContrast = saturate(max(OilOptics.w, 0.0) * lerp(0.14, 0.06, lightFactor * tintPreserve));
+
+    float rimAlpha   = rimDark * thickenedAlpha;
+    float blackAlpha = saturate(1.0 - (1.0 - blackDye) * (1.0 - glossContrast)) * thickenedAlpha;
+    float finalDark  = saturate(1.0 - (1.0 - rimAlpha) * (1.0 - blackAlpha));
+
+    // When tintPreserve > 0, grazing edges thicken toward the stocking's own scene-lit fiber color instead of gray/black
+    float3 litEdgeColor = diffuse.rgb * saturate(sceneDiffuseLight);
+    float3 edgeTintAdd  = litEdgeColor * (rimAlpha * tintPreserve);
+
+    // Soft-knee specular roll-off on bright/white stockings prevents blown-out flat white highlights
+    float3 softSpec = oilSpec / (1.0 + oilSpec * (0.45 * lightFactor));
+    float3 finalAdd = (softSpec * presence) + edgeTintAdd;
 
     return float4(finalAdd, finalDark);
 }

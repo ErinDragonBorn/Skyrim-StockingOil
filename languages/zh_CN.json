@@ -3,7 +3,7 @@
   "smf.section": "丝袜油光着色器",
   "smf.page_settings": "设置与快捷键",
   "smf.page_tuning": "丝袜部件与调参",
-  "win.title": "丝袜油光着色器 (StockingOil SKSE 1.0)",
+  "win.title": "丝袜油光着色器 (StockingOil SKSE 1.1.1)",
 
   "bar.master_enable": "总开关",
   "bar.player_only": "仅对玩家生效",
@@ -60,13 +60,14 @@
   "s.edge_max": "边缘最大厚度",
   "s.front_op": "正面基础不透明度",
   "s.op_exp": "基础透明度曲线",
+  "s.tint_preserve": "边缘本色增厚 (白丝/彩丝)",
   "s.black_dye": "黑色底染比例",
   "s.base_gain": "贴图颜色亮度",
   "s.norm_str": "法线贴图强度",
   "s.spec_aa": "高光防闪烁强度",
 
-  "set.header": "丝袜油光着色器 (StockingOil SKSE 1.0) - 基础设置、语言与快捷键",
-  "set.hint": "修改语言或快捷键会自动写入 SKSE\\Plugins\\StockingOilSKSE.ini（语言包位于 SKSE\\Plugins\\StockingOil Language\\）",
+  "set.header": "丝袜油光着色器 (StockingOil SKSE 1.1.1) - 基础设置、语言与快捷键",
+  "set.hint": "修改语言或快捷键会自动写入 SKSE\\Plugins\\StockingOil.ini（语言包位于 SKSE\\Plugins\\StockingOil Language\\）",
   "set.enable": "启用丝袜油光总开关",
   "set.language": "界面语言 / Language",
   "set.hotkey": "独立悬浮面板快捷键",
@@ -89,5 +90,12 @@
   "msg.applied_all": "已套用到全部已启用服装",
   "msg.hotkey_set": "快捷键已修改为: ",
   "msg.hotkey_cancelled": "已取消按键绑定",
-  "msg.lang_switched": "已切换语言: "
+  "msg.lang_switched": "已切换语言: ",
+
+  "preset.classic_black": "经典黑丝油光",
+  "preset.sheer_dark_edge": "超透暗边黑丝",
+  "preset.high_gloss": "强油光亮丝",
+  "preset.natural_nude": "肉丝/白丝自然油光",
+  "preset.silk_satin": "丝绸/缎面服装柔光",
+  "preset.latex_leather": "漆皮/胶衣高光"
 }

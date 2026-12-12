@@ -44,6 +44,7 @@ public:
     void ScanLanguagesUnlocked();
     void SetLanguageUnlocked(const std::string& code);
     const char* T(const char* key, const char* zhFallback, const char* enFallback) const;
+    const char* LocalizePresetName(const std::string& rawName) const;
     std::string GetCurrentLanguageDisplayName() const;
 
     std::vector<OilPreset>  presets;

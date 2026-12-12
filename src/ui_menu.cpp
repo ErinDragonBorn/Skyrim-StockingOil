@@ -327,7 +327,7 @@ namespace UIMenu
                 ImGui::Checkbox("##ren", &r.enabled);
                 ImGui::SameLine();
 
-                std::string rlabel = r.shapeName + " -> " + r.presetName;
+                std::string rlabel = r.shapeName + " -> " + store.LocalizePresetName(r.presetName);
                 if (ImGui::Selectable(rlabel.c_str(), false, 0, ImVec2(ImGui::GetContentRegionAvail().x - 48.0f, 0))) {
                     s_selectedPresetName = r.presetName;
                 }
@@ -366,10 +366,10 @@ namespace UIMenu
 
             if (activePreset) {
                 // Preset selector
-                if (ImGui::BeginCombo("当前编辑预设", activePreset->name.c_str())) {
+                if (ImGui::BeginCombo("当前编辑预设", store.LocalizePresetName(activePreset->name))) {
                     for (auto& p : store.presets) {
                         bool isSel = (p.name == activePreset->name);
-                        if (ImGui::Selectable(p.name.c_str(), isSel)) {
+                        if (ImGui::Selectable(store.LocalizePresetName(p.name), isSel)) {
                             s_selectedPresetName = p.name;
                             activePreset = &p;
                         }
